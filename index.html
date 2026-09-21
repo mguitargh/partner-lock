@@ -50,7 +50,6 @@
   </div>
 
   <div id="panel" class="hidden">
-    <div id="desktops"></div>
     <div class="card">
       <label for="task">Task to set</label>
       <textarea id="task" placeholder="e.g. Record the verse guitar part and send me the stems"></textarea>
@@ -59,11 +58,13 @@
       <button id="lock" class="stop">Lock their devices</button>
       <button id="release" class="go">Release them (task done)</button>
     </div>
-    <div class="card">
-      <label for="notetext">Send a message</label>
-      <input id="notetext" type="text" placeholder="e.g. Got the stems, nice one" />
-      <button id="sendnote" class="plain">Send</button>
-    </div>
+    <div id="desktops"></div>
+    <details class="card" style="color:#888;font-size:13px">
+      <summary style="cursor:pointer">Change my access code</summary>
+      <label for="chgnew">New access code (8+ characters)</label>
+      <input id="chgnew" type="password" autocomplete="new-password" />
+      <button id="chgcode" class="plain">Change access code</button>
+    </details>
     <button id="refresh" class="plain">Refresh</button>
     <button id="signout" class="plain">Sign out</button>
   </div>
@@ -88,9 +89,8 @@ function when(t) { return t ? new Date(t).toLocaleString() : ''; }
 function render(s) {
   $('login').classList.add('hidden'); $('panel').classList.remove('hidden');
   $('desktops').innerHTML = s.desktops.length ? s.desktops.map(d => {
-    const notes = (d.notes || []).slice(-6).map(n => '<div class="note">' + esc(n.text) + '</div>').join('');
     return '<div class="card"><span class="name">' + esc(d.name || 'Device') + '</span><span class="pill ' + (d.is_active ? 'on' : 'off') + '">' + (d.is_active ? 'LOCKED' : 'Free') + '</span>' +
-      (d.is_active && d.triggered_at ? '<div class="meta">Locked since ' + esc(when(d.triggered_at)) + '</div>' : '') + notes + '</div>';
+      (d.is_active && d.triggered_at ? '<div class="meta">Locked since ' + esc(when(d.triggered_at)) + '</div>' : '') + '</div>';
   }).join('') : '<div class="card msg">No devices are linked yet.</div>';
 }
 async function refresh() { try { render(await rpc('partner_web_status', { p_code: code })); say(''); } catch (e) { say(e.message, true); } }
@@ -113,9 +113,10 @@ $('release').onclick = () => busy($('release'), async () => {
   const r = await rpc('partner_web_release', { p_code: code });
   await refresh(); say(r.released ? 'Released.' : 'Nothing was locked.');
 });
-$('sendnote').onclick = () => busy($('sendnote'), async () => {
-  await rpc('partner_web_note', { p_code: code, p_text: $('notetext').value });
-  $('notetext').value = ''; await refresh(); say('Sent.');
+$('chgcode').onclick = () => busy($('chgcode'), async () => {
+  const nc = $('chgnew').value;
+  await rpc('partner_web_change_code', { p_code: code, p_new_code: nc });
+  code = nc; $('chgnew').value = ''; say('Access code changed. Use the new one next time you sign in.');
 });
 $('refresh').onclick = refresh;
 $('signout').onclick = () => { code = ''; $('code').value = ''; $('panel').classList.add('hidden'); $('login').classList.remove('hidden'); say(''); };
