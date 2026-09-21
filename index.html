@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AnnoyMe Partner Lock</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px 16px 60px; background:#141414; color:#eaeaea; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  .wrap { max-width:460px; margin:0 auto; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .sub { color:#888; font-size:13px; line-height:1.5; margin:0 0 20px; }
+  .card { background:#1f1f1f; border:1px solid #2a2a2a; border-radius:12px; padding:18px; margin-top:16px; }
+  label { display:block; color:#888; font-size:11px; font-weight:700; text-transform:uppercase; margin:12px 0 4px; }
+  input, textarea { width:100%; background:#171717; border:1px solid #3a3a3a; border-radius:10px; color:#fff; padding:12px; font-size:15px; font-family:inherit; }
+  textarea { min-height:70px; resize:vertical; }
+  input:focus, textarea:focus { outline:none; border-color:#4CAF50; }
+  button { border:none; border-radius:10px; padding:13px; font-size:15px; font-weight:700; cursor:pointer; color:#fff; width:100%; margin-top:14px; }
+  button:disabled { opacity:.5; cursor:default; }
+  .go { background:#4CAF50; } .stop { background:#e53935; } .plain { background:#3a3a3a; }
+  .name { font-size:18px; font-weight:700; }
+  .pill { display:inline-block; border-radius:999px; padding:3px 10px; font-size:12px; font-weight:700; margin-left:8px; }
+  .on { background:#5a1f1f; color:#ff8a80; } .off { background:#1f3a22; color:#81c784; }
+  .note { background:#171717; border:1px solid #2a2a2a; border-radius:8px; padding:8px 10px; margin-top:8px; font-size:13px; line-height:1.4; }
+  .meta { color:#777; font-size:12px; margin-top:6px; }
+  .msg { text-align:center; padding:12px; font-size:14px; color:#999; }
+  .msg.err { color:#ff8a80; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>AnnoyMe Partner Lock</h1>
+  <p class="sub">Give a task, lock their devices until it's done, then release them once you've seen the proof.</p>
+
+  <div id="login" class="card">
+    <label for="code">Your access code</label>
+    <input id="code" type="password" autocomplete="current-password" />
+    <button id="signin" class="go">Sign in</button>
+    <details style="margin-top:16px;color:#888;font-size:13px">
+      <summary style="cursor:pointer">First time? Use the setup code you were given</summary>
+      <label for="setup">Setup code</label>
+      <input id="setup" type="text" autocomplete="off" />
+      <label for="newcode">Choose your own access code (8+ characters)</label>
+      <input id="newcode" type="password" autocomplete="new-password" />
+      <button id="claim" class="plain">Create my access code</button>
+      <div class="meta">The setup code stops working once you do this. Only you will know the access code, so keep it safe.</div>
+    </details>
+  </div>
+
+  <div id="panel" class="hidden">
+    <div id="desktops"></div>
+    <div class="card">
+      <label for="task">Task to set</label>
+      <textarea id="task" placeholder="e.g. Record the verse guitar part and send me the stems"></textarea>
+      <label for="apps">Apps they may still use (optional, comma separated)</label>
+      <input id="apps" type="text" placeholder="e.g. Logic Pro, Ableton Live, WhatsApp" />
+      <button id="lock" class="stop">Lock their devices</button>
+      <button id="release" class="go">Release them (task done)</button>
+    </div>
+    <div class="card">
+      <label for="notetext">Send a message</label>
+      <input id="notetext" type="text" placeholder="e.g. Got the stems, nice one" />
+      <button id="sendnote" class="plain">Send</button>
+    </div>
+    <button id="refresh" class="plain">Refresh</button>
+    <button id="signout" class="plain">Sign out</button>
+  </div>
+  <div id="msg" class="msg"></div>
+</div>
+<script>
+const URL_BASE = 'https://tcrnoejnhlkazwudxfpe.supabase.co/rest/v1/rpc/';
+const ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRjcm5vZWpuaGxrYXp3dWR4ZnBlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODYxODA1NTcsImV4cCI6MjEwMTc1NjU1N30.1TH2wo-ibskZQgbvq_4kjMC_n0kfIyAxNrnQRKrQrXM';
+const $ = id => document.getElementById(id);
+let code = '';
+
+async function rpc(fn, body) {
+  const r = await fetch(URL_BASE + fn, { method: 'POST', headers: { apikey: ANON, Authorization: 'Bearer ' + ANON, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.message || 'Something went wrong.');
+  return j;
+}
+function say(text, err) { $('msg').textContent = text || ''; $('msg').className = 'msg' + (err ? ' err' : ''); }
+function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+function when(t) { return t ? new Date(t).toLocaleString() : ''; }
+
+function render(s) {
+  $('login').classList.add('hidden'); $('panel').classList.remove('hidden');
+  $('desktops').innerHTML = s.desktops.length ? s.desktops.map(d => {
+    const notes = (d.notes || []).slice(-6).map(n => '<div class="note">' + esc(n.text) + '</div>').join('');
+    return '<div class="card"><span class="name">' + esc(d.name || 'Device') + '</span><span class="pill ' + (d.is_active ? 'on' : 'off') + '">' + (d.is_active ? 'LOCKED' : 'Free') + '</span>' +
+      (d.is_active && d.triggered_at ? '<div class="meta">Locked since ' + esc(when(d.triggered_at)) + '</div>' : '') + notes + '</div>';
+  }).join('') : '<div class="card msg">No devices are linked yet.</div>';
+}
+async function refresh() { try { render(await rpc('partner_web_status', { p_code: code })); say(''); } catch (e) { say(e.message, true); } }
+async function busy(btn, fn) { btn.disabled = true; try { await fn(); } catch (e) { say(e.message, true); } btn.disabled = false; }
+
+$('signin').onclick = () => busy($('signin'), async () => { code = $('code').value; render(await rpc('partner_web_status', { p_code: code })); say(''); });
+$('code').onkeydown = e => { if (e.key === 'Enter') $('signin').click(); };
+$('claim').onclick = () => busy($('claim'), async () => {
+  const nc = $('newcode').value;
+  await rpc('partner_web_claim', { p_setup_code: $('setup').value, p_new_code: nc });
+  code = nc; render(await rpc('partner_web_status', { p_code: code })); say('Access code created. Use it to sign in from now on.');
+});
+$('lock').onclick = () => busy($('lock'), async () => {
+  const apps = $('apps').value.split(',').map(s => s.trim()).filter(Boolean);
+  if (!confirm('Lock their devices now?')) return;
+  const r = await rpc('partner_web_lock', { p_code: code, p_allowed_apps: apps, p_task: $('task').value });
+  await refresh(); say(r.locked ? 'Locked ' + r.locked + ' device(s).' : 'No devices linked.', !r.locked);
+});
+$('release').onclick = () => busy($('release'), async () => {
+  const r = await rpc('partner_web_release', { p_code: code });
+  await refresh(); say(r.released ? 'Released.' : 'Nothing was locked.');
+});
+$('sendnote').onclick = () => busy($('sendnote'), async () => {
+  await rpc('partner_web_note', { p_code: code, p_text: $('notetext').value });
+  $('notetext').value = ''; await refresh(); say('Sent.');
+});
+$('refresh').onclick = refresh;
+$('signout').onclick = () => { code = ''; $('code').value = ''; $('panel').classList.add('hidden'); $('login').classList.remove('hidden'); say(''); };
+</script>
+</body>
+</html>
