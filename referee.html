@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AnnoyMe referee</title>
+<style>
+:root{color-scheme:light dark}body{font:17px/1.45 -apple-system,system-ui,sans-serif;max-width:32rem;margin:0 auto;padding:1.25rem}
+input,button{font:inherit;padding:.7rem;border-radius:.6rem;border:1px solid #8886;width:100%;box-sizing:border-box;margin:.3rem 0}
+button{background:#1f6feb;color:#fff;border:0;font-weight:600}button.quiet{background:#8883;color:inherit}
+.card{border:1px solid #8886;border-radius:.8rem;padding:1rem;margin:1rem 0}.amount{font-size:2rem;font-weight:700}small{opacity:.7}#msg{color:#d1242f}
+</style></head><body>
+<h1>AnnoyMe referee</h1>
+<p id="msg" role="alert"></p>
+<section id="join" hidden>
+<p>First time: type your name and the setup code you were given. This phone then remembers you.</p>
+<input id="name" placeholder="Your name" autocomplete="name">
+<input id="setup" placeholder="Setup code" autocapitalize="off" autocorrect="off">
+<button id="claim">Become the referee</button>
+<p><small>Already the referee on another device? Paste your access code.</small></p>
+<input id="access" placeholder="Access code" autocapitalize="off" autocorrect="off">
+<button class="quiet" id="use">Use access code</button>
+</section>
+<section id="main" hidden>
+<div id="open"></div>
+<button class="quiet" id="refresh">Refresh</button>
+<h2>History</h2><div id="history"></div>
+<p><small>Bookmark this page. Check it when PayPal says you have been paid. Your access code (keep it private, never send it to the person being locked): <code id="mine"></code></small></p>
+</section>
+<script>
+const URL_BASE='https://tcrnoejnhlkazwudxfpe.supabase.co/rest/v1/rpc/';
+const ANON='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRjcm5vZWpuaGxrYXp3dWR4ZnBlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODYxODA1NTcsImV4cCI6MjEwMTc1NjU1N30.1TH2wo-ibskZQgbvq_4kjMC_n0kfIyAxNrnQRKrQrXM';
+const KEY='annoyme.referee';
+const $=id=>document.getElementById(id);
+async function call(fn,body){
+  const r=await fetch(URL_BASE+fn,{method:'POST',headers:{apikey:ANON,Authorization:'Bearer '+ANON,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>null);
+  if(!r.ok) throw new Error((j&&j.message)||'Something went wrong. Try again.');
+  return j;
+}
+const pounds=p=>'\u00a3'+(p/100).toFixed(p%100?2:0);
+const when=t=>new Date(t).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'});
+function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
+function show(s){
+  const open=$('open');open.replaceChildren();
+  const k=s.strike;
+  if(!k){open.append(el('p',s.armed?'No payment waiting.':'No payment waiting. The stake is switched off.'))}
+  else{
+    const c=el('div','','card');
+    c.append(el('div',pounds(k.amount_pence),'amount'),el('p',k.reason),el('small',when(k.created_at)),
+      el('p','The Mac stays locked until you answer. Only press Received once the money is in your PayPal.'));
+    const yes=el('button','Received'),no=el('button','Void: not a real break','quiet');
+    const answer=(o,q)=>async()=>{if(!confirm(q))return;yes.disabled=no.disabled=true;await run(async()=>show(await call('money_referee_resolve',{p_code:localStorage.getItem(KEY),p_strike:k.id,p_outcome:o})))};
+    yes.onclick=answer('received','Is the money in your PayPal? This unlocks the Mac.');
+    no.onclick=answer('void','Void this one? Nothing is owed and the Mac unlocks.');
+    c.append(yes,no);open.append(c);
+  }
+  const words={received:'paid',void:'voided',passcode:'released by passcode'};
+  $('history').replaceChildren(...(s.history||[]).map(h=>el('p',when(h.created_at)+': '+pounds(h.amount_pence)+', '+(words[h.resolution]||h.resolution))));
+}
+async function run(f){$('msg').textContent='';try{await f()}catch(e){$('msg').textContent=e.message}}
+async function load(){
+  const code=localStorage.getItem(KEY);
+  $('join').hidden=!!code;$('main').hidden=!code;
+  if(code){$('mine').textContent=code;await run(async()=>show(await call('money_referee_view',{p_code:code})))}
+}
+$('claim').onclick=()=>run(async()=>{const code=await call('money_referee_claim',{p_setup:$('setup').value,p_name:$('name').value});localStorage.setItem(KEY,code);await load()});
+$('use').onclick=()=>run(async()=>{const code=$('access').value.trim();await call('money_referee_view',{p_code:code});localStorage.setItem(KEY,code);await load()});
+$('refresh').onclick=load;
+setInterval(()=>{if(localStorage.getItem(KEY)&&!document.hidden)load()},20000);
+load();
+</script></body></html>
