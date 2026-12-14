@@ -20,9 +20,10 @@ button{background:#1f6feb;color:#fff;border:0;font-weight:600}button.quiet{backg
 </section>
 <section id="main" hidden>
 <div id="open"></div>
+<div id="proofs"></div>
 <button class="quiet" id="refresh">Refresh</button>
 <h2>History</h2><div id="history"></div>
-<p><small>Bookmark this page. Check it when PayPal says you have been paid. Your access code (keep it private, never send it to the person being locked): <code id="mine"></code></small></p>
+<p><small>Bookmark this page. Check it when you have been sent money. Your access code (keep it private, never send it to the person being locked): <code id="mine"></code></small></p>
 </section>
 <script>
 const URL_BASE='https://tcrnoejnhlkazwudxfpe.supabase.co/rest/v1/rpc/';
@@ -45,15 +46,33 @@ function show(s){
   else{
     const c=el('div','','card');
     c.append(el('div',pounds(k.amount_pence),'amount'),el('p',k.reason),el('small',when(k.created_at)),
-      el('p','The Mac stays locked until you answer. Only press Received once the money is in your PayPal.'));
+      el('p','The Mac stays locked until you answer. Only press Received once the money has reached you.'));
     const yes=el('button','Received'),no=el('button','Void: not a real break','quiet');
     const answer=(o,q)=>async()=>{if(!confirm(q))return;yes.disabled=no.disabled=true;await run(async()=>show(await call('money_referee_resolve',{p_code:localStorage.getItem(KEY),p_strike:k.id,p_outcome:o})))};
-    yes.onclick=answer('received','Is the money in your PayPal? This unlocks the Mac.');
+    yes.onclick=answer('received','Has the money reached you? This unlocks the Mac.');
     no.onclick=answer('void','Void this one? Nothing is owed and the Mac unlocks.');
     c.append(yes,no);open.append(c);
   }
-  const words={received:'paid',void:'voided',passcode:'released by passcode'};
+  const words={received:'paid',void:'voided',passcode:'released by passcode',proof:'released by bank screenshot'};
+  showProofs(s);
   $('history').replaceChildren(...(s.history||[]).map(h=>el('p',when(h.created_at)+': '+pounds(h.amount_pence)+', '+(words[h.resolution]||h.resolution))));
+}
+/* Bank screenshots that released a lock. Fetched only when that list changes: the pictures are large. */
+let proofKey='';
+async function showProofs(s){
+  const key=(s.history||[]).filter(h=>h.resolution==='proof').map(h=>h.resolved_at).join()+'|'+!!s.strike;
+  if(key===proofKey)return;
+  proofKey=key;
+  if(!key.split('|')[0]){$('proofs').replaceChildren();return}
+  const list=await call('money_referee_proofs',{p_code:localStorage.getItem(KEY)}).catch(()=>[]);
+  $('proofs').replaceChildren(...list.map(p=>{
+    const c=el('div','','card'),img=el('img',''),no=el('button','The money did not arrive: lock again');
+    img.src='data:image/jpeg;base64,'+p.image;img.alt='Bank screenshot sent as proof';img.style.maxWidth='100%';
+    no.disabled=!!s.strike;
+    no.onclick=async()=>{if(!confirm('Has the money definitely not reached you? This locks the Mac again.'))return;no.disabled=true;await run(async()=>show(await call('money_referee_dispute',{p_code:localStorage.getItem(KEY),p_strike:p.id})))};
+    c.append(el('p',pounds(p.amount_pence)+' released by screenshot, '+when(p.resolved_at)),img,no);
+    return c;
+  }));
 }
 async function run(f){$('msg').textContent='';try{await f()}catch(e){$('msg').textContent=e.message}}
 async function load(){
